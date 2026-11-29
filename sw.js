@@ -1,5 +1,5 @@
-const CACHE_NAME = "kcut-ai-mobile-v1";
-const SHELL_URLS = ["/", "/manifest.json", "/icon-192.svg", "/icon-512.svg"];
+const CACHE_NAME = "kcut-ai-mobile-v2";
+const SHELL_URLS = ["./", "./manifest.json", "./icon-192.svg", "./icon-512.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -18,6 +18,6 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || event.request.url.includes("/api/")) return;
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request).catch(() => caches.match("/")))
+    caches.match(event.request).then((cached) => cached || fetch(event.request).catch(() => caches.match("./")))
   );
 });
