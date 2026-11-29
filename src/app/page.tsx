@@ -11,8 +11,10 @@ import {
   Layers,
   Mic,
   Plus,
+  Radio,
   Share2,
   Sparkles,
+  Square,
   Trash2,
   UserCheck,
   Wand2,
@@ -40,6 +42,33 @@ import type {
 interface ModelView extends SavedModelAsset {
   previewUrl: string;
 }
+
+const PRESET_SCRIPTS = [
+  {
+    label: "🐶 ทาสหมา / ขนมขัดฟัน",
+    product: "ขนมขัดฟันน้องหมาสูตรธรรมชาติ",
+    script:
+      "หยุดดูก่อน! ทาสหมาต้องรู้จักสิ่งนี้\nลองให้ชิมจริงแล้วน้องชอบมาก ขัดฟันสะอาด\nกดดูรายละเอียดที่ตะกร้าได้เลยครับ",
+  },
+  {
+    label: "📦 โกดังราคาส่ง",
+    product: "สินค้าเกรดพรีเมียมราคาส่งตรง",
+    script:
+      "ของเข้าโกดังรอบใหม่แล้วทุกคน!\nรอบนี้มาไม่เยอะ ได้ราคาส่งตรงโรงงาน\nรีบกดดูที่ตะกร้าด้านล่างก่อนหมดสต็อก!",
+  },
+  {
+    label: "🌊 บิกินี่ & แฟชั่น",
+    product: "ชุดว่ายน้ำพลัสไซส์เก็บทรงพรีเมียม",
+    script:
+      "รุ่นนี้เก็บทรงดีมาก ใส่แล้วมั่นใจสุดๆ\nผ้าหนานุ่ม ยืดหยุ่น ไม่รั้ง ไม่บาง\nกดจิ้มตะกร้าซ้ายล่างได้เลยค่ะ",
+  },
+  {
+    label: "🏠 ของใช้ในบ้าน",
+    product: "ไอเทมลับของใช้ในบ้านมินิมอล",
+    script:
+      "ไอเทมลับที่ทุกบ้านต้องมีติดไว้!\nช่วยแก้ปัญหาได้ตรงจุด ประหยัดเวลามาก\nปักหมุดไว้ที่ตะกร้าเรียบร้อยครับ",
+  },
+];
 
 export default function KcutStudioProPage() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -87,6 +116,14 @@ export default function KcutStudioProPage() {
   const modelInputRef = useRef<HTMLInputElement>(null);
   const productInputRef = useRef<HTMLInputElement>(null);
   const voiceInputRef = useRef<HTMLInputElement>(null);
+
+  // Live Voice Recorder on Smartphone
+  const [isRecording, setIsRecording] = useState<boolean>(false);
+  const [recordSec, setRecordSec] = useState<number>(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
 
   // Load IndexedDB Vault on mount
   useEffect(() => {
@@ -180,6 +217,68 @@ export default function KcutStudioProPage() {
       }
       return [...prev, id];
     });
+  };
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioChunksRef.current = [];
+      const mimeType =
+        typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? "audio/webm;codecs=opus"
+          : typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : "audio/mp4";
+      const recorder = new MediaRecorder(stream, { mimeType });
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        const file = new File([blob], `voice_${Date.now()}.webm`, { type: mimeType });
+        setVoiceoverFile(file);
+        if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
+        setAudioPreviewUrl(URL.createObjectURL(blob));
+        setIsRecording(false);
+      };
+
+      recorder.start(250);
+      setIsRecording(true);
+      setRecordSec(0);
+      recordTimerRef.current = setInterval(() => {
+        setRecordSec((prev) => {
+          if (prev >= 29) {
+            stopRecording();
+            return 30;
+          }
+          return prev + 1;
+        });
+      }, 1000);
+    } catch {
+      alert("กรุณาอนุญาตให้เข้าถึงไมโครโฟนเพื่ออัดเสียงพากย์สดค่ะ");
+    }
+  };
+
+  const stopRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop();
+    }
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+  };
+
+  const handleClearVoice = () => {
+    if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
+    setAudioPreviewUrl(null);
+    setVoiceoverFile(null);
+    if (voiceInputRef.current) voiceInputRef.current.value = "";
   };
 
   // Step 3: One-Tap Auto-Run (KCut <-35dB + Concat + CapCut Batch Render)
@@ -491,17 +590,22 @@ export default function KcutStudioProPage() {
             </div>
 
             {/* Optional Voiceover OR Quick 3-Line Thai Script */}
-            <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2.5">
+            <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold flex items-center gap-1.5">
+                <span className="text-xs font-bold flex items-center gap-1.5 text-zinc-200">
                   <Mic className="w-4 h-4 text-yellow-400" />
-                  เสียงพากย์ (ออฟไลน์ -35dB) หรือ สคริปต์ 3 บรรทัด
+                  เสียงพากย์สด & สคริปต์ 3 บรรทัด (ตัดเงียบ &lt;-35dB)
                 </span>
                 <input
                   ref={voiceInputRef}
                   type="file"
                   accept="audio/*,video/mp4"
-                  onChange={(e) => setVoiceoverFile(e.target.files?.[0] || null)}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] || null;
+                    setVoiceoverFile(f);
+                    if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
+                    setAudioPreviewUrl(f ? URL.createObjectURL(f) : null);
+                  }}
                   className="hidden"
                 />
                 <button
@@ -509,14 +613,78 @@ export default function KcutStudioProPage() {
                   onClick={() => voiceInputRef.current?.click()}
                   className="text-xs font-bold text-yellow-400 underline"
                 >
-                  {voiceoverFile ? "เปลี่ยนเสียง" : "อัปโหลดเสียง"}
+                  {voiceoverFile ? "เปลี่ยนไฟล์" : "อัปโหลดไฟล์"}
                 </button>
               </div>
-              {voiceoverFile && (
-                <p className="text-[11px] text-emerald-400 font-semibold truncate">
-                  🎙️ {voiceoverFile.name} (พร้อมตัดช่วงเงียบ &lt;-35dB อัตโนมัติ)
-                </p>
+
+              {/* Live Record Button for Vivo X200 Pro */}
+              <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between">
+                {!isRecording ? (
+                  <button
+                    type="button"
+                    onClick={startRecording}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-600/20 text-red-400 hover:bg-red-600/30 border border-red-500/40 text-xs font-bold transition"
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+                    แตะเพื่ออัดเสียงสด (Vivo X200 Pro Mic)
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <span className="flex items-center gap-1.5 text-xs font-bold text-red-400">
+                      <Radio className="w-4 h-4 animate-spin text-red-500" />
+                      กำลังบันทึก... {String(Math.floor(recordSec / 60)).padStart(2, "0")}:{String(recordSec % 60).padStart(2, "0")} / 00:30
+                    </span>
+                    <button
+                      type="button"
+                      onClick={stopRecording}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold shadow"
+                    >
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                      หยุดบันทึก
+                    </button>
+                  </div>
+                )}
+                {voiceoverFile && (
+                  <button
+                    type="button"
+                    onClick={handleClearVoice}
+                    className="text-[11px] text-zinc-400 hover:text-red-400 underline"
+                  >
+                    ลบเสียง
+                  </button>
+                )}
+              </div>
+
+              {/* Audio preview playback */}
+              {audioPreviewUrl && (
+                <div className="p-2.5 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1">
+                  <div className="flex items-center justify-between text-[11px] text-emerald-400 font-semibold">
+                    <span>🎙️ {voiceoverFile?.name || "เสียงพากย์สด"} (พร้อมตัดเงียบ &lt;-35dB)</span>
+                  </div>
+                  <audio src={audioPreviewUrl} controls className="w-full h-8" />
+                </div>
               )}
+
+              {/* 1-Tap Quick Thai Script Presets */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] text-zinc-400 font-medium">ชุดสคริปต์ด่วน 1-Tap (Hook + Value + CTA):</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {PRESET_SCRIPTS.map((ps) => (
+                    <button
+                      key={ps.label}
+                      type="button"
+                      onClick={() => {
+                        setScriptText(ps.script);
+                        setProductName(ps.product);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-zinc-800/80 hover:bg-yellow-400/20 text-[11px] font-semibold text-zinc-300 hover:text-yellow-300 border border-zinc-700 transition"
+                    >
+                      {ps.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <textarea
                 rows={3}
                 value={scriptText}
